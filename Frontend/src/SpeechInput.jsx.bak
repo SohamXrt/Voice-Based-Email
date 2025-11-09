@@ -1,0 +1,125 @@
+import React, { useEffect, useRef, useState } from "react";
+
+/**
+ * SpeechInput
+ * Props:
+ * - value, onChange: for controlled input behavior (like regular <input>)
+ * - placeholder, id, name, className: forwarded to input
+ *
+ * Usage:
+ * <SpeechInput name="email" value={email} onChange={this.handleChange} />
+ */
+export default function SpeechInput({ value, onChange, placeholder="", id, name, className="" }) {
+  const recognitionRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const [supported, setSupported] = useState(true);
+
+  useEffect(() => {
+    // Browser compatibility check
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setSupported(false);
+      return;
+    }
+    const rec = new SpeechRecognition();
+    rec.continuous = false; // single phrase
+    rec.interimResults = false;
+    // rec.lang = "en-IN"; // use this for Indian English if preferred
+    rec.lang = "en-US";
+    recognitionRef.current = rec;
+
+    rec.onresult = (event) => {
+      // take the transcript of the first result
+      const transcript = (event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || "";
+      // Normalize the transcript to an email-like string
+      const normalized = normalizeSpokenEmail(transcript);
+      // call onChange with synthetic event-like object if provided
+      if (onChange && typeof onChange === "function") {
+        // include name so welcome.js can use e.target.name
+        onChange({ target: { name: name, value: normalized } });
+      }
+    };
+
+    rec.onerror = (err) => {
+      console.error("Speech recognition error:", err);
+    };
+
+    rec.onend = () => {
+      setListening(false);
+    };
+
+    return () => {
+      try {
+        rec.stop();
+      } catch (e) {}
+    };
+  }, [onChange, name]); // include name so effect re-runs correctly if name changes
+
+  function toggleListening() {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    if (listening) {
+      rec.stop();
+      setListening(false);
+    } else {
+      try {
+        rec.start();
+        setListening(true);
+      } catch (e) {
+        console.error("Could not start recognition", e);
+      }
+    }
+  }
+
+  function normalizeSpokenEmail(text) {
+    if (!text) return "";
+    // Lowercase and trim
+    let s = text.toLowerCase().trim();
+
+    // Common replacements spoken users might say
+    // Replace spoken " at " with @, " dot " with ., " underscore " with _
+    s = s.replace(/\s+at\s+|@/g, "@");
+    s = s.replace(/\s+dot\s+|(\s*\.\s*)/g, ".");
+    s = s.replace(/\s+underscore\s+|_/g, "_");
+    s = s.replace(/\s+dash\s+|-/g, "-");
+    s = s.replace(/\s+plus\s+|\+/g, "+");
+
+    // remove spaces remaining
+    s = s.replace(/\s+/g, "");
+
+    return s;
+  }
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <input
+        id={id}
+        name={name}
+        className={className}
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        style={{ flex: 1 }}
+      />
+      { !supported ? (
+        <button title="Speech not supported" disabled style={{ cursor: "not-allowed" }}>🎤</button>
+      ) : (
+        <button
+          type="button"
+          onClick={toggleListening}
+          title={listening ? "Stop listening" : "Speak email"}
+          style={{
+            padding: "6px 8px",
+            borderRadius: 6,
+            border: "1px solid #ccc",
+            background: listening ? "#f44336" : "#fff",
+            color: listening ? "#fff" : "#000",
+            cursor: "pointer"
+          }}
+        >
+          {listening ? "● REC" : "🎤"}
+        </button>
+      )}
+    </div>
+  );
+}
